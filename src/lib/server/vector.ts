@@ -102,10 +102,15 @@ export async function searchWithScores(
         }
       }
     }
-    return taken;
-  } catch (err) {
+  } catch (err: any) {
     console.error("Embedding / searchWithScores failed:", err);
-    return [];
+    return [{
+      id: "error",
+      text: "",
+      source: `error: ${err?.message || String(err)}`,
+      embedding: [],
+      score: -1
+    }];
   }
 }
 

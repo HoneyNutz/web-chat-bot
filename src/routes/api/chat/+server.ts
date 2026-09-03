@@ -78,7 +78,13 @@ export const POST: RequestHandler = async ({ request, fetch, platform }) => {
       const refusal =
         "That’s outside the scope of Alex’s experience and the site’s content.";
       return new Response(JSON.stringify({ reply: refusal }), {
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Debug-TopScore": String(topScore),
+          "X-Debug-ScoredCount": String(scored.length),
+          "X-Debug-IndexCount": String(index.length),
+          "X-Debug-TopSource": scored[0]?.source || "none",
+        },
       });
     }
 
