@@ -30,10 +30,10 @@ function resolveCfg(cfg?: OpenAIConfig) {
   const EMBEDDING_API_KEY =
     cfg?.EMBEDDING_API_KEY || cfg?.OPENAI_EMBED_API_KEY || localEnv.EMBEDDING_API_KEY || localEnv.OPENAI_EMBED_API_KEY || CHAT_API_KEY;
   const EMBEDDING_BASE_URL =
-    cfg?.EMBEDDING_BASE_URL || cfg?.OPENAI_EMBED_BASE_URL || localEnv.EMBEDDING_BASE_URL || localEnv.OPENAI_EMBED_BASE_URL || "";
+    cfg?.EMBEDDING_BASE_URL || cfg?.OPENAI_EMBED_BASE_URL || localEnv.EMBEDDING_BASE_URL || localEnv.OPENAI_EMBED_BASE_URL || CHAT_BASE_URL;
   const CHAT_MODEL = cfg?.CHAT_MODEL || cfg?.OPENAI_CHAT_MODEL || localEnv.CHAT_MODEL || localEnv.OPENAI_CHAT_MODEL || "openrouter/auto";
   const EMBED_MODEL =
-    cfg?.EMBEDDING_MODEL || cfg?.OPENAI_EMBED_MODEL || localEnv.EMBEDDING_MODEL || localEnv.OPENAI_EMBED_MODEL || "text-embedding-3-small";
+    cfg?.EMBEDDING_MODEL || cfg?.OPENAI_EMBED_MODEL || localEnv.EMBEDDING_MODEL || localEnv.OPENAI_EMBED_MODEL || "openai/text-embedding-3-small";
   const SITE_URL =
     cfg?.SITE_URL || cfg?.OPENROUTER_SITE_URL || localEnv.SITE_URL || localEnv.OPENROUTER_SITE_URL || cfg?.ORIGIN || localEnv.ORIGIN || "http://localhost:5173";
   const SITE_NAME = cfg?.SITE_NAME || cfg?.OPENROUTER_SITE_NAME || localEnv.SITE_NAME || localEnv.OPENROUTER_SITE_NAME || "Personal Website Chatbot";
@@ -63,21 +63,23 @@ export async function embed(text: string, cfg?: OpenAIConfig): Promise<number[]>
     SITE_URL,
     SITE_NAME,
   } = resolveCfg(cfg);
-  // Prefer explicit embed base URL/API key when provided (e.g., CF Gateway OpenAI provider)
-  let embedBase = (OPENAI_EMBED_BASE_URL || "").trim();
-  let embedKey = (OPENAI_EMBED_API_KEY || "").trim();
-  if (!embedBase) {
-    // If using CF Gateway with OpenRouter provider for chat, derive OpenAI provider base for embeddings
-    if (OPENAI_BASE_URL.includes("gateway.ai.cloudflare.com") && OPENAI_BASE_URL.includes("/openrouter")) {
-      embedBase = OPENAI_BASE_URL.replace("/openrouter", "/openai");
-    } else {
-      embedBase = OPENAI_BASE_URL;
-    }
-  }
-  if (!embedKey) embedKey = OPENAI_API_KEY || "";
+  let embedBase = (OPENAI_EMBED_BASE_URL || OPENAI_BASE_URL || "").trim();
+  let embedKey = (OPENAI_EMBED_API_KEY || OPENAI_API_KEY || "").trim();
   // Normalize trailing slash and construct endpoint
   const prefix = embedBase.replace(/\/$/, "");
   const embedEndpoint = `${prefix}/embeddings`;
+
+  // Determine model identifier:
+  // OpenAI direct (api.openai.com or gateway .../openai) expects "text-embedding-3-small"
+  // OpenRouter expects "openai/text-embedding-3-small"
+  const isOpenAIDirect = embedBase.includes("api.openai.com") || embedBase.endsWith("/openai");
+  let model = EMBED_MODEL;
+  if (isOpenAIDirect && model.startsWith("openai/")) {
+    model = model.slice("openai/".length);
+  } else if (!isOpenAIDirect && !model.includes("/")) {
+    model = `openai/${model}`;
+  }
+
   const res = await fetch(embedEndpoint, {
     method: "POST",
     headers: {
@@ -88,11 +90,7 @@ export async function embed(text: string, cfg?: OpenAIConfig): Promise<number[]>
     },
     body: JSON.stringify({
       input: text,
-      model:
-        // If hitting OpenAI provider, ensure model name matches OpenAI (no vendor prefix)
-        (embedBase.includes("/openai") && EMBED_MODEL.startsWith("openai/"))
-          ? EMBED_MODEL.slice("openai/".length)
-          : EMBED_MODEL,
+      model,
     }),
   });
   if (!res.ok) {

@@ -10,8 +10,8 @@ const CHAT_BASE_URL =
 const EMBEDDING_API_KEY =
   process.env.EMBEDDING_API_KEY || process.env.OPENAI_EMBED_API_KEY || CHAT_API_KEY;
 const EMBEDDING_BASE_URL =
-  process.env.EMBEDDING_BASE_URL || process.env.OPENAI_EMBED_BASE_URL || "https://api.openai.com/v1";
-const EMBEDDING_MODEL = process.env.EMBEDDING_MODEL || process.env.OPENAI_EMBED_MODEL || "text-embedding-3-small";
+  process.env.EMBEDDING_BASE_URL || process.env.OPENAI_EMBED_BASE_URL || CHAT_BASE_URL || "https://openrouter.ai/api/v1";
+const EMBEDDING_MODEL = process.env.EMBEDDING_MODEL || process.env.OPENAI_EMBED_MODEL || "openai/text-embedding-3-small";
 const SITE_URL = process.env.SITE_URL || process.env.OPENROUTER_SITE_URL || "http://localhost:5173";
 const SITE_NAME = process.env.SITE_NAME || process.env.OPENROUTER_SITE_NAME || "Personal Website Chatbot";
 const PY_EMBED_URL = process.env.PY_EMBED_URL; // e.g., http://127.0.0.1:8000/embed
@@ -43,12 +43,15 @@ async function embed(text: string): Promise<number[]> {
     const data = await res.json();
     return data.embedding as number[];
   } else {
-    // Normalize model id for OpenAI provider
-    const isOpenAIProvider =
-      EMBEDDING_BASE_URL.includes("/openai") || EMBEDDING_BASE_URL.includes("api.openai.com");
-    const model = isOpenAIProvider && EMBEDDING_MODEL.startsWith("openai/")
-      ? EMBEDDING_MODEL.slice("openai/".length)
-      : EMBEDDING_MODEL;
+    // Normalize model id: strip vendor prefix only if hitting OpenAI directly
+    const isOpenAIDirect =
+      EMBEDDING_BASE_URL.includes("api.openai.com") || EMBEDDING_BASE_URL.endsWith("/openai");
+    let model = EMBEDDING_MODEL;
+    if (isOpenAIDirect && model.startsWith("openai/")) {
+      model = model.slice("openai/".length);
+    } else if (!isOpenAIDirect && !model.includes("/")) {
+      model = `openai/${model}`;
+    }
     const prefix = EMBEDDING_BASE_URL.replace(/\/$/, "");
     const res = await fetch(`${prefix}/embeddings`, {
       method: "POST",
