@@ -167,7 +167,7 @@ export async function chatWithContext(
       temperature: 0.5,
       frequency_penalty: 0.2,
       presence_penalty: 0.0,
-      max_tokens: 250,
+      max_tokens: 1000,
     }),
   });
   if (!res.ok) {
@@ -182,5 +182,10 @@ export async function chatWithContext(
     );
   }
   const data = await res.json();
-  return data.choices[0].message.content as string;
+  const choice = data.choices?.[0];
+  const replyContent = choice?.message?.content || choice?.text || "";
+  if (!replyContent) {
+    return "I’m sorry, I couldn’t generate a response. Please try asking in a different way.";
+  }
+  return replyContent;
 }
