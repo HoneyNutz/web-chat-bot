@@ -42,14 +42,15 @@ export async function searchWithScores(
   k = 5,
   cfg?: OpenAIConfig,
 ): Promise<ScoredIndexEntry[]> {
-  const results = await awaitableSearch(index, query, Math.max(1, k), cfg);
-  // Re-embed the query and recompute scores to include them in the return payload.
-  // To avoid duplicate embedding calls, we approximate by re-scoring using the existing logic.
-  // Simpler path: reuse the same pipeline with a small adaptation.
   try {
     const q = await embedQuery(query, cfg);
     const qdim = q.length;
-    const compatible = results.filter((e) => Array.isArray(e.embedding) && e.embedding.length === qdim);
+    const compatible = index.filter((e) => Array.isArray(e.embedding) && e.embedding.length === qdim);
+    if (compatible.length !== index.length) {
+      console.warn(
+        `RAG warning: ${index.length - compatible.length} index embeddings skipped due to dimension mismatch (query=${qdim}).`,
+      );
+    }
     const scored = compatible.map((e) => {
       const base = cosineSim(q, e.embedding);
       let bonus = 0;
@@ -59,9 +60,51 @@ export async function searchWithScores(
       return { ...e, score: base + bonus } as ScoredIndexEntry;
     });
     scored.sort((a, b) => b.score - a.score);
-    return scored.slice(0, k);
-  } catch {
-    // If embedding fails, return empty to signal gating failure.
+
+    // Diversify: limit dominance by any single source
+    const maxPerSource = Math.max(1, Math.ceil(k / 2));
+    const taken: ScoredIndexEntry[] = [];
+    const counts = new Map<string, number>();
+    for (const s of scored) {
+      const src = s.source || "";
+      const c = counts.get(src) || 0;
+      if (c >= maxPerSource) continue;
+      taken.push(s);
+      counts.set(src, c + 1);
+      if (taken.length >= k) break;
+    }
+    if (taken.length < k) {
+      for (const s of scored) {
+        if (taken.includes(s)) continue;
+        taken.push(s);
+        if (taken.length >= k) break;
+      }
+    }
+    const ensureFiles = ["resume.json", "linkedin.md"];
+    for (const fname of ensureFiles) {
+      const has = taken.some((t) => (t.source || "").toLowerCase().includes(fname));
+      if (!has) {
+        const cand = scored.find((s) => (s.source || "").toLowerCase().includes(fname));
+        if (cand) {
+          let replaceIdx = -1;
+          let minScore = Number.POSITIVE_INFINITY;
+          for (let i = 0; i < taken.length; i++) {
+            const t = taken[i];
+            const tsrc = (t.source || "").toLowerCase();
+            const tscore = typeof t.score === "number" ? t.score : 0;
+            if (!tsrc.includes(fname) && tscore < minScore) {
+              minScore = tscore;
+              replaceIdx = i;
+            }
+          }
+          if (replaceIdx >= 0) taken[replaceIdx] = cand;
+          else if (taken.length < k) taken.push(cand);
+        }
+      }
+    }
+    return taken;
+  } catch (err) {
+    console.error("Embedding / searchWithScores failed:", err);
     return [];
   }
 }
