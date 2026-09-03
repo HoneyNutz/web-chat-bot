@@ -22,21 +22,38 @@ export type OpenAIConfig = Partial<{
   ORIGIN: string;
 }>;
 
+function val(...candidates: (string | undefined)[]): string | undefined {
+  for (const c of candidates) {
+    if (typeof c === "string" && c.trim().length > 0) return c.trim();
+  }
+  return undefined;
+}
+
 function resolveCfg(cfg?: OpenAIConfig) {
-  // Prefer new agnostic keys, then fall back to legacy OPENAI_* keys
-  const CHAT_API_KEY = cfg?.CHAT_API_KEY || cfg?.OPENAI_API_KEY || localEnv.CHAT_API_KEY || localEnv.OPENAI_API_KEY;
-  const CHAT_BASE_URL =
-    cfg?.CHAT_BASE_URL || cfg?.OPENAI_BASE_URL || localEnv.CHAT_BASE_URL || localEnv.OPENAI_BASE_URL || "https://openrouter.ai/api/v1";
-  const EMBEDDING_API_KEY =
-    cfg?.EMBEDDING_API_KEY || cfg?.OPENAI_EMBED_API_KEY || localEnv.EMBEDDING_API_KEY || localEnv.OPENAI_EMBED_API_KEY || CHAT_API_KEY;
-  const EMBEDDING_BASE_URL =
-    cfg?.EMBEDDING_BASE_URL || cfg?.OPENAI_EMBED_BASE_URL || localEnv.EMBEDDING_BASE_URL || localEnv.OPENAI_EMBED_BASE_URL || CHAT_BASE_URL;
-  const CHAT_MODEL = cfg?.CHAT_MODEL || cfg?.OPENAI_CHAT_MODEL || localEnv.CHAT_MODEL || localEnv.OPENAI_CHAT_MODEL || "openrouter/auto";
+  // Prefer new agnostic keys, then fall back to legacy OPENAI_* keys, then localEnv
+  let CHAT_API_KEY = val(cfg?.CHAT_API_KEY, cfg?.OPENAI_API_KEY, localEnv.CHAT_API_KEY, localEnv.OPENAI_API_KEY);
+  let CHAT_BASE_URL =
+    val(cfg?.CHAT_BASE_URL, cfg?.OPENAI_BASE_URL, localEnv.CHAT_BASE_URL, localEnv.OPENAI_BASE_URL) || "https://openrouter.ai/api/v1";
+  let EMBEDDING_API_KEY =
+    val(cfg?.EMBEDDING_API_KEY, cfg?.OPENAI_EMBED_API_KEY, localEnv.EMBEDDING_API_KEY, localEnv.OPENAI_EMBED_API_KEY, CHAT_API_KEY);
+  let EMBEDDING_BASE_URL =
+    val(cfg?.EMBEDDING_BASE_URL, cfg?.OPENAI_EMBED_BASE_URL, localEnv.EMBEDDING_BASE_URL, localEnv.OPENAI_EMBED_BASE_URL, CHAT_BASE_URL) || "https://openrouter.ai/api/v1";
+
+  // If using OpenRouter key (sk-or-v1-...), make sure Cloudflare AI Gateway route is /openrouter and not /openai
+  if (CHAT_API_KEY?.startsWith("sk-or-v1-") && CHAT_BASE_URL.includes("gateway.ai.cloudflare.com") && CHAT_BASE_URL.endsWith("/openai")) {
+    CHAT_BASE_URL = CHAT_BASE_URL.replace(/\/openai$/, "/openrouter");
+  }
+  if (EMBEDDING_API_KEY?.startsWith("sk-or-v1-") && EMBEDDING_BASE_URL.includes("gateway.ai.cloudflare.com") && EMBEDDING_BASE_URL.endsWith("/openai")) {
+    EMBEDDING_BASE_URL = EMBEDDING_BASE_URL.replace(/\/openai$/, "/openrouter");
+  }
+
+  const CHAT_MODEL = val(cfg?.CHAT_MODEL, cfg?.OPENAI_CHAT_MODEL, localEnv.CHAT_MODEL, localEnv.OPENAI_CHAT_MODEL) || "openrouter/auto";
   const EMBED_MODEL =
-    cfg?.EMBEDDING_MODEL || cfg?.OPENAI_EMBED_MODEL || localEnv.EMBEDDING_MODEL || localEnv.OPENAI_EMBED_MODEL || "openai/text-embedding-3-small";
+    val(cfg?.EMBEDDING_MODEL, cfg?.OPENAI_EMBED_MODEL, localEnv.EMBEDDING_MODEL, localEnv.OPENAI_EMBED_MODEL) || "openai/text-embedding-3-small";
   const SITE_URL =
-    cfg?.SITE_URL || cfg?.OPENROUTER_SITE_URL || localEnv.SITE_URL || localEnv.OPENROUTER_SITE_URL || cfg?.ORIGIN || localEnv.ORIGIN || "http://localhost:5173";
-  const SITE_NAME = cfg?.SITE_NAME || cfg?.OPENROUTER_SITE_NAME || localEnv.SITE_NAME || localEnv.OPENROUTER_SITE_NAME || "Personal Website Chatbot";
+    val(cfg?.SITE_URL, cfg?.OPENROUTER_SITE_URL, localEnv.SITE_URL, localEnv.OPENROUTER_SITE_URL, cfg?.ORIGIN, localEnv.ORIGIN) || "https://dicaprio.dev";
+  const SITE_NAME = val(cfg?.SITE_NAME, cfg?.OPENROUTER_SITE_NAME, localEnv.SITE_NAME, localEnv.OPENROUTER_SITE_NAME) || "Personal Website Chatbot";
+
   if (!CHAT_API_KEY) {
     console.warn("CHAT_API_KEY (or OPENAI_API_KEY) not set. Set it in environment for chat/embeddings.");
   }

@@ -102,6 +102,7 @@ export async function searchWithScores(
         }
       }
     }
+    return taken;
   } catch (err: any) {
     console.error("Embedding / searchWithScores failed:", err);
     return [{
